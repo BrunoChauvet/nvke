@@ -543,7 +543,13 @@ func flattenToHostPlatform(ctx context.Context, runner CommandRunner, cli, image
 // platform the index lists. It returns the save flags and the names to save,
 // the image and that tag. Any other reference is returned under its own name
 // with no flags.
+//
+// For Docker, images are already single-platform; no special preparation needed.
 func prepareDigestRef(ctx context.Context, runner CommandRunner, log *slog.Logger, cli, image string) (flags, names []string, err error) {
+	// Docker images are already single-platform; no digest preparation needed.
+	if cli == "docker" {
+		return nil, []string{image}, nil
+	}
 	tag, ok := localTagForDigestRef(image)
 	if !ok {
 		return nil, []string{image}, nil
@@ -584,6 +590,7 @@ func inspectTargetAndManifest(ctx context.Context, runner CommandRunner, cli, im
 	if cli == "nerdctl" {
 		args = append(args, "--mode=native")
 	}
+	// Docker's image inspect does not support --mode=native; skip for docker
 	args = append(args, "--format", "{{.Image.Target.Digest}} {{.ManifestDesc.Digest}}", image)
 	out, err := runner.Run(ctx, nil, cli, args...)
 	if err != nil {

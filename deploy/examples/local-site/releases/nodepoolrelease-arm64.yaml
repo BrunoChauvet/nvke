@@ -80,5 +80,13 @@ spec:
         - systemctl restart procps
         - mkdir -p /run/cluster-api
         - echo success > /run/cluster-api/bootstrap-success.complete
-        - sh -c 'sed -i "/^    trust_bundle_path/a\\    join_token = \"{{ .SpireJoinToken }}\"" /etc/spire-agent/agent.conf && chown spire:spire /etc/spire-agent/agent.conf && chmod 0600 /etc/spire-agent/agent.conf'
+        - mkdir -p /etc/systemd/system/spire-agent.service.d
+        - |
+          cat > /etc/systemd/system/spire-agent.service.d/join-token.conf <<'EOF'
+          [Service]
+          ExecStart=
+          ExecStart=/usr/local/bin/spire-agent run -config /etc/spire-agent/agent.conf -joinToken "{{ .SpireJoinToken }}"
+          EOF
+        - chmod 0600 /etc/systemd/system/spire-agent.service.d/join-token.conf
+        - systemctl daemon-reload
         - sh -c 'nohup sh -c "for i in \$(seq 1 90); do [ -S /tmp/spire-agent/public/api.sock ] && systemctl restart nvke-agent.service && exit 0; sleep 1; done; exit 1" >/var/log/nvke-agent-spire-wait.log 2>&1 &'
