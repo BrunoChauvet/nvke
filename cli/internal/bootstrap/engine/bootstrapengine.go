@@ -44,9 +44,9 @@ const (
 	// pins.
 	kindExperimentalProviderEnv = "KIND_EXPERIMENTAL_PROVIDER"
 
-	// RuntimeCLI is the container runtime front end, both as the value kind
-	// reads from kindExperimentalProviderEnv and as the binary callers shell
-	// out to for the image operations kind does not cover.
+	// RuntimeCLI is the default container runtime front end, both as the value
+	// kind reads from kindExperimentalProviderEnv and as the binary callers
+	// shell out to for the image operations kind does not cover.
 	RuntimeCLI = "nerdctl"
 
 	// netconfPathEnv is the environment form of nerdctl's --cni-netconfpath:
@@ -66,6 +66,16 @@ const (
 	// need a stop of their own.
 	createCleanupTimeout = 2 * time.Minute
 )
+
+// runtimeCLI returns the container runtime front end. The default preserves
+// the upstream nerdctl workflow; NVKECTL_RUNTIME_CLI=docker selects Docker for
+// hosts where Docker is the supported runtime.
+func runtimeCLI() string {
+	if cli := strings.TrimSpace(os.Getenv("NVKECTL_RUNTIME_CLI")); cli != "" {
+		return cli
+	}
+	return RuntimeCLI
+}
 
 // kindEnv returns the environment a kind invocation runs with, so kind
 // resolves clusters and images through containerd rather than its default.
@@ -89,7 +99,7 @@ func kindEnv() map[string]string {
 // exists to avoid and is replaced like an unset value. Rootless nerdctl keeps its
 // own per-user directory, which never reaches the node containerd.
 func kindEnvAs(euid int, netconfPath string) map[string]string {
-	env := map[string]string{kindExperimentalProviderEnv: RuntimeCLI}
+	env := map[string]string{kindExperimentalProviderEnv: runtimeCLI()}
 	if netconfPath != "" && filepath.Clean(netconfPath) == SharedCNIConfDir {
 		netconfPath = ""
 	}
@@ -428,10 +438,10 @@ func (e *Engine) LoadImage(ctx context.Context, clusterName, image string) error
 // saveImageArchive saves image to a temp tarball via `nerdctl save`. The
 // caller must call cleanup once done with the file.
 func saveImageArchive(ctx context.Context, runner CommandRunner, log *slog.Logger, image string) (path string, cleanup func(), err error) {
-	if err := flattenToHostPlatform(ctx, runner, RuntimeCLI, image); err != nil {
+	if err := flattenToHostPlatform(ctx, runner, runtimeCLI(), image); err != nil {
 		return "", nil, err
 	}
-	flags, names, err := prepareDigestRef(ctx, runner, log, RuntimeCLI, image)
+	flags, names, err := prepareDigestRef(ctx, runner, log, runtimeCLI(), image)
 	if err != nil {
 		return "", nil, err
 	}
@@ -445,9 +455,9 @@ func saveImageArchive(ctx context.Context, runner CommandRunner, log *slog.Logge
 	cleanup = func() { _ = os.Remove(archivePath) }
 
 	args := append(append([]string{"save"}, flags...), "-o", archivePath)
-	if out, err := runner.Run(ctx, nil, RuntimeCLI, append(args, names...)...); err != nil {
+	if out, err := runner.Run(ctx, nil, runtimeCLI(), append(args, names...)...); err != nil {
 		cleanup()
-		return "", nil, fmt.Errorf("%s save %s: %w\n%s", RuntimeCLI, image, err, out)
+		return "", nil, fmt.Errorf("%s save %s: %w\n%s", runtimeCLI(), image, err, out)
 	}
 	return archivePath, cleanup, nil
 }
@@ -469,6 +479,11 @@ func saveImageArchive(ctx context.Context, runner CommandRunner, log *slog.Logge
 // `image inspect` just resolved, confirmed against a real nerdctl-provider
 // CI run: https://github.com/dsx-ai-factory/nvke/actions/runs/33088745329.
 func flattenToHostPlatform(ctx context.Context, runner CommandRunner, cli, image string) error {
+	// Docker images are already single-platform; no flattening needed.
+	if cli == "docker" {
+		return nil
+	}
+
 	repo, ok := repoOfTaggedRef(image)
 	if !ok {
 		return nil

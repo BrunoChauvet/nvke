@@ -37,6 +37,9 @@ spec:
 
                 trust_domain = "{{ .TrustDomain }}"
                 trust_bundle_path = "/etc/spire-agent/initial-trust-bundle.pem"
+                {{- if eq .AttestationMethod "joinToken" }}
+                join_token = "{{ .SpireJoinToken }}"
+                {{- end }}
             }
 
             plugins {
@@ -46,12 +49,17 @@ spec:
                     }
                 }
 
+                {{- if eq .AttestationMethod "joinToken" }}
+                NodeAttestor "join_token" {
+                    plugin_data {}
+                }
+                {{- else }}
                 NodeAttestor "tpm" {
                     plugin_cmd = "/usr/local/lib/spire-agent/tpm_attestor_agent"
                     plugin_checksum = "${TPM_PLUGIN_CHECKSUM}"
                     plugin_data {}
                 }
-
+                {{- end }}
                 WorkloadAttestor "unix" {
                     plugin_data {}
                 }
